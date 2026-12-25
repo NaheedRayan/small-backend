@@ -2,7 +2,7 @@
 # 1. Start the server from the project root:  go run ./cmd
 # 2. Click "Send Request" on each block, from top to bottom.
 # The users it registers must not exist yet. Before a rerun, restart the server
-# (in-memory) or drop the database (MongoDB).
+# (in-memory) or clear the database (MongoDB or PostgreSQL).
 # Each block says which status to expect.
 
 @host = http://localhost:3000

@@ -13,10 +13,11 @@ import (
 )
 
 type Config struct {
-	Port      string
-	JWTSecret []byte
-	MongoURI  string // empty means in-memory storage
-	MongoDB   string
+	Port        string
+	JWTSecret   []byte
+	MongoURI    string // with both URIs empty, data stays in memory
+	MongoDB     string
+	PostgresURI string
 }
 
 // Load reads .env if there is one. Real environment variables win over it.
@@ -27,6 +28,10 @@ func Load() (Config, error) {
 
 	cfg := Config{Port: os.Getenv("PORT"), JWTSecret: []byte(os.Getenv("JWT_SECRET"))}
 	cfg.MongoURI, cfg.MongoDB = os.Getenv("MONGO_URI"), os.Getenv("MONGO_DB")
+	cfg.PostgresURI = os.Getenv("POSTGRES_URI")
+	if cfg.MongoURI != "" && cfg.PostgresURI != "" {
+		return Config{}, errors.New("set only one of MONGO_URI and POSTGRES_URI")
+	}
 	if cfg.MongoDB == "" {
 		cfg.MongoDB = "small_backend"
 	}

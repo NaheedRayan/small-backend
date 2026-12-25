@@ -10,6 +10,7 @@ import (
 	httpadapter "github.com/NaheedRayan/small-backend/internal/adapter/http"
 	inmemory "github.com/NaheedRayan/small-backend/internal/adapter/repository/in_memory"
 	mongorepo "github.com/NaheedRayan/small-backend/internal/adapter/repository/mongo"
+	"github.com/NaheedRayan/small-backend/internal/adapter/repository/postgres"
 	"github.com/NaheedRayan/small-backend/internal/config"
 	"github.com/NaheedRayan/small-backend/internal/domain"
 	"github.com/NaheedRayan/small-backend/internal/usecase"
@@ -49,10 +50,14 @@ type storage struct {
 	tokens   domain.RefreshTokenRepository
 }
 
-// newStorage uses MongoDB when MONGO_URI is set, and memory otherwise.
+// newStorage picks PostgreSQL or MongoDB by which URI is set, else memory.
 func newStorage(ctx context.Context, cfg config.Config) (storage, error) {
+	if cfg.PostgresURI != "" {
+		return newPostgresStorage(ctx, cfg.PostgresURI)
+	}
+
 	if cfg.MongoURI == "" {
-		log.Print("MONGO_URI not set: data is kept in memory and lost on restart")
+		log.Print("no database configured: data is kept in memory and lost on restart")
 		return storage{
 			posts:    inmemory.NewInMemoryPostRepository(),
 			users:    inmemory.NewInMemoryUserRepository(),
@@ -78,6 +83,25 @@ func newStorage(ctx context.Context, cfg config.Config) (storage, error) {
 		comments: mongorepo.NewMongoCommentRepository(db),
 		likes:    mongorepo.NewMongoLikeRepository(db),
 		tokens:   mongorepo.NewMongoRefreshTokenRepository(db),
+	}, nil
+}
+
+func newPostgresStorage(ctx context.Context, uri string) (storage, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	pool, err := postgres.Connect(ctx, uri)
+	if err != nil {
+		return storage{}, fmt.Errorf("connect to PostgreSQL: %w", err)
+	}
+	if err := postgres.Migrate(ctx, pool); err != nil {
+		return storage{}, fmt.Errorf("create tables: %w", err)
+	}
+	return storage{
+		posts:    postgres.NewPostRepository(pool),
+		users:    postgres.NewUserRepository(pool),
+		comments: postgres.NewCommentRepository(pool),
+		likes:    postgres.NewLikeRepository(pool),
+		tokens:   postgres.NewRefreshTokenRepository(pool),
 	}, nil
 }
 
