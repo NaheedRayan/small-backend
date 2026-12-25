@@ -88,26 +88,28 @@ func TestPostOwnershipAndPublishing(t *testing.T) {
 	owner, stranger := uuid.New(), uuid.New()
 	p := f.draft(t, owner)
 
-	edit := *p
-	edit.Title, edit.AuthorId = "changed", stranger
-	wantErr(t, f.posts.UpdatePost(ctx, stranger, &edit), usecase.ErrNotPostOwner)
+	_, err := f.posts.UpdatePost(ctx, stranger, p.ID, "changed", "content", nil)
+	wantErr(t, err, usecase.ErrNotPostOwner)
 	wantErr(t, f.posts.PublishPost(ctx, stranger, p.ID), usecase.ErrNotPostOwner)
 	wantErr(t, f.posts.DeletePost(ctx, stranger, p.ID), usecase.ErrNotPostOwner)
+	_, err = f.posts.GetPostByID(ctx, stranger, p.ID)
+	wantErr(t, err, domain.ErrNotFound)
 
-	// The owner's update cannot hand the post to someone else.
-	wantErr(t, f.posts.UpdatePost(ctx, owner, &edit), nil)
-	got, err := f.posts.GetPostByID(ctx, p.ID)
-	if err != nil || got.AuthorId != owner || got.Title != "changed" {
+	read := p.Version
+	got, err := f.posts.UpdatePost(ctx, owner, p.ID, "changed", "content", &read)
+	if err != nil || got.Title != "changed" || got.Version != read+1 {
 		t.Fatalf("post = %+v, err = %v", got, err)
 	}
+	_, err = f.posts.UpdatePost(ctx, owner, p.ID, "stale", "content", &read)
+	wantErr(t, err, domain.ErrConflict)
 
-	if list, _ := f.posts.GetAllPosts(ctx); len(list) != 0 {
+	if list, _ := f.posts.ListPublished(ctx, uuid.Nil, 0); len(list) != 0 {
 		t.Errorf("drafts listed: %d", len(list))
 	}
 	wantErr(t, f.posts.PublishPost(ctx, owner, p.ID), nil)
 	wantErr(t, f.posts.PublishPost(ctx, owner, p.ID), usecase.ErrPostAlreadyPublished)
 	wantErr(t, f.posts.DeletePost(ctx, owner, p.ID), usecase.ErrCannotDeletePublished)
-	if list, _ := f.posts.GetAllPosts(ctx); len(list) != 1 {
+	if list, _ := f.posts.ListPublished(ctx, uuid.Nil, 0); len(list) != 1 {
 		t.Errorf("published listed: %d, want 1", len(list))
 	}
 }
@@ -160,7 +162,7 @@ func TestCommentsAndLikes(t *testing.T) {
 
 	wantErr(t, f.likes.Like(ctx, p.ID, bo.ID), nil)
 	wantErr(t, f.likes.Like(ctx, p.ID, bo.ID), domain.ErrAlreadyExists)
-	got, err := f.posts.GetPostByID(ctx, p.ID)
+	got, err := f.posts.GetPostByID(ctx, uuid.Nil, p.ID)
 	if err != nil || got.Likes != 1 || got.Comments != 1 {
 		t.Fatalf("post = %+v, err = %v", got, err)
 	}

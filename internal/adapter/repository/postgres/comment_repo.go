@@ -38,3 +38,7 @@ func (r *CommentRepository) GetCommentsByPostID(ctx context.Context, postID uuid
 func (r *CommentRepository) DeleteComment(ctx context.Context, id uuid.UUID) error {
 	return execOne(ctx, r.pool, `DELETE FROM comments WHERE id = $1`, id)
 }
+
+func (r *CommentRepository) CountByPostIDs(ctx context.Context, postIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+	return countByPost(ctx, r.pool, `SELECT post_id, count(*) FROM comments WHERE post_id = ANY($1) GROUP BY post_id`, postIDs)
+}

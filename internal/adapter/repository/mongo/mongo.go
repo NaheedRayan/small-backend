@@ -30,6 +30,7 @@ func Connect(ctx context.Context, uri string) (*mongo.Client, error) {
 func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 	unique := func() *options.IndexOptionsBuilder { return options.Index().SetUnique(true) }
 	indexes := map[string][]mongo.IndexModel{
+		"posts": {{Keys: bson.D{{Key: "status", Value: 1}, {Key: "_id", Value: 1}}}},
 		"users": {
 			{Keys: bson.D{{Key: "username_lower", Value: 1}}, Options: unique()},
 			{Keys: bson.D{{Key: "email_lower", Value: 1}}, Options: unique()},
@@ -61,6 +62,37 @@ func toUUID(b bson.Binary) (uuid.UUID, error) {
 	return uuid.FromBytes(b.Data)
 }
 
+// countByPost groups a collection's documents by post_id.
+func countByPost(ctx context.Context, c *mongo.Collection, postIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+	ids := make([]bson.Binary, len(postIDs))
+	for i, id := range postIDs {
+		ids[i] = binary(id)
+	}
+	cursor, err := c.Aggregate(ctx, mongo.Pipeline{
+		{{Key: "$match", Value: bson.M{"post_id": bson.M{"$in": ids}}}},
+		{{Key: "$group", Value: bson.M{"_id": "$post_id", "total": bson.M{"$sum": 1}}}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		PostID bson.Binary `bson:"_id"`
+		Total  int         `bson:"total"`
+	}
+	if err := cursor.All(ctx, &rows); err != nil {
+		return nil, err
+	}
+	counts := make(map[uuid.UUID]int, len(rows))
+	for _, row := range rows {
+		id, err := toUUID(row.PostID)
+		if err != nil {
+			return nil, err
+		}
+		counts[id] = row.Total
+	}
+	return counts, nil
+}
+
 // translate turns driver errors into domain errors.
 func translate(err error) error {
 	switch {
@@ -85,8 +117,9 @@ func findOne[D document[T], T any](ctx context.Context, c *mongo.Collection, fil
 }
 
 // findAll returns matches in ID order, which for UUIDv7 is creation order.
-func findAll[D document[T], T any](ctx context.Context, c *mongo.Collection, filter any) ([]*T, error) {
-	cursor, err := c.Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "_id", Value: 1}}))
+func findAll[D document[T], T any](ctx context.Context, c *mongo.Collection, filter any, extra ...options.Lister[options.FindOptions]) ([]*T, error) {
+	sorted := options.Find().SetSort(bson.D{{Key: "_id", Value: 1}})
+	cursor, err := c.Find(ctx, filter, append(extra, sorted)...)
 	if err != nil {
 		return nil, err
 	}

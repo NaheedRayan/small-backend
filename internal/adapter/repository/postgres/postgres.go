@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/NaheedRayan/small-backend/internal/domain"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -56,6 +57,21 @@ func execOne(ctx context.Context, pool *pgxpool.Pool, sql string, args ...any) e
 		return domain.ErrNotFound
 	}
 	return nil
+}
+
+func countByPost(ctx context.Context, pool *pgxpool.Pool, sql string, postIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+	rows, err := pool.Query(ctx, sql, postIDs)
+	if err != nil {
+		return nil, err
+	}
+	counts := make(map[uuid.UUID]int, len(postIDs))
+	var id uuid.UUID
+	var total int
+	_, err = pgx.ForEachRow(rows, []any{&id, &total}, func() error {
+		counts[id] = total
+		return nil
+	})
+	return counts, err
 }
 
 func queryOne[T any](ctx context.Context, pool *pgxpool.Pool, scan func(pgx.Row) (*T, error), sql string, args ...any) (*T, error) {

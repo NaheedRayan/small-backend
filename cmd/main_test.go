@@ -101,6 +101,15 @@ func TestPostsCommentsAndLikes(t *testing.T) {
 	a.call("DELETE", path+"/likes", amy, "", 204)
 }
 
+func TestLoginIsRateLimited(t *testing.T) {
+	a := newAPI(t)
+	body := `{"username":"nobody","password":"password123"}`
+	for range 10 {
+		a.call("POST", "/auth/login", "", body, 401)
+	}
+	a.call("POST", "/auth/login", "", body, 429)
+}
+
 func TestRefreshRotationAndLogout(t *testing.T) {
 	a := newAPI(t)
 	_, _, first := a.signup("amy")

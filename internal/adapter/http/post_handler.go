@@ -2,10 +2,12 @@ package httpapi
 
 import (
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/NaheedRayan/small-backend/internal/domain"
 	"github.com/NaheedRayan/small-backend/internal/usecase"
+	"github.com/google/uuid"
 )
 
 type PostHandler struct {
@@ -30,6 +32,7 @@ type postResponse struct {
 	PublishedAt *string `json:"published_at,omitempty"`
 	Likes       int     `json:"likes"`
 	Comments    int     `json:"comments"`
+	Version     int     `json:"version"`
 	CreatedAt   string  `json:"created_at"`
 	UpdatedAt   string  `json:"updated_at"`
 }
@@ -37,6 +40,7 @@ type postResponse struct {
 type updatePostRequest struct {
 	Title   string `json:"title"`
 	Content string `json:"content"`
+	Version *int   `json:"version"` // optional
 }
 
 func toPostResponse(p *domain.Post) postResponse {
@@ -48,6 +52,7 @@ func toPostResponse(p *domain.Post) postResponse {
 		Status:    string(p.Status),
 		Likes:     p.Likes,
 		Comments:  p.Comments,
+		Version:   p.Version,
 		CreatedAt: p.CreatedAt.Format(time.RFC3339),
 		UpdatedAt: p.UpdatedAt.Format(time.RFC3339),
 	}
@@ -81,20 +86,33 @@ func (h *PostHandler) GetPostByID(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	post, err := h.postUsecase.GetPostByID(r.Context(), id)
+	post, err := h.postUsecase.GetPostByID(r.Context(), currentUser(r), id)
 	if err != nil {
 		writeError(w, err)
-		return
-	}
-	if post.Status != domain.PostStatusPublished && post.AuthorId != currentUser(r) {
-		writeError(w, domain.ErrNotFound)
 		return
 	}
 	writeJSON(w, http.StatusOK, toPostResponse(post))
 }
 
+// GetAllPosts lists published posts. Page with ?limit=N&after=<last post ID>.
 func (h *PostHandler) GetAllPosts(w http.ResponseWriter, r *http.Request) {
-	posts, err := h.postUsecase.GetAllPosts(r.Context())
+	query := r.URL.Query()
+	var limit int
+	var after uuid.UUID
+	var err error
+	if v := query.Get("limit"); v != "" {
+		if limit, err = strconv.Atoi(v); err != nil || limit < 1 {
+			http.Error(w, "invalid limit", http.StatusBadRequest)
+			return
+		}
+	}
+	if v := query.Get("after"); v != "" {
+		if after, err = uuid.Parse(v); err != nil {
+			http.Error(w, "invalid after", http.StatusBadRequest)
+			return
+		}
+	}
+	posts, err := h.postUsecase.ListPublished(r.Context(), after, limit)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -112,18 +130,12 @@ func (h *PostHandler) UpdatePost(w http.ResponseWriter, r *http.Request) {
 	if !ok || !decodeJSON(w, r, &req) {
 		return
 	}
-	existing, err := h.postUsecase.GetPostByID(r.Context(), id)
+	post, err := h.postUsecase.UpdatePost(r.Context(), currentUser(r), id, req.Title, req.Content, req.Version)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	existing.Title = req.Title
-	existing.Content = req.Content
-	if err := h.postUsecase.UpdatePost(r.Context(), currentUser(r), existing); err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, toPostResponse(existing))
+	writeJSON(w, http.StatusOK, toPostResponse(post))
 }
 
 func (h *PostHandler) DeletePost(w http.ResponseWriter, r *http.Request) {

@@ -50,6 +50,7 @@ func (uc *PostUseCase) CreatePost(ctx context.Context, post *domain.Post) error 
 		return err
 	}
 	post.ID = id
+	post.Version = 1
 
 	now := time.Now()
 	post.CreatedAt = now
@@ -58,11 +59,15 @@ func (uc *PostUseCase) CreatePost(ctx context.Context, post *domain.Post) error 
 	return uc.postRepo.CreatePost(ctx, post)
 }
 
-// GetPostByID retrieves a post by its ID.
-func (uc *PostUseCase) GetPostByID(ctx context.Context, id uuid.UUID) (*domain.Post, error) {
+// GetPostByID returns a post as seen by viewerID, which is uuid.Nil for
+// anonymous readers. Drafts exist only for their author.
+func (uc *PostUseCase) GetPostByID(ctx context.Context, viewerID, id uuid.UUID) (*domain.Post, error) {
 	post, err := uc.postRepo.GetPostByID(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if post.Status != domain.PostStatusPublished && post.AuthorId != viewerID {
+		return nil, domain.ErrNotFound
 	}
 	if err := uc.fillCounts(ctx, post); err != nil {
 		return nil, err
@@ -70,38 +75,47 @@ func (uc *PostUseCase) GetPostByID(ctx context.Context, id uuid.UUID) (*domain.P
 	return post, nil
 }
 
-// fillCounts sets the like and comment totals from their repositories.
-func (uc *PostUseCase) fillCounts(ctx context.Context, post *domain.Post) error {
-	comments, err := uc.commentRepo.GetCommentsByPostID(ctx, post.ID)
+// fillCounts sets like and comment totals using one query for each.
+func (uc *PostUseCase) fillCounts(ctx context.Context, posts ...*domain.Post) error {
+	if len(posts) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, len(posts))
+	for i, p := range posts {
+		ids[i] = p.ID
+	}
+	comments, err := uc.commentRepo.CountByPostIDs(ctx, ids)
 	if err != nil {
 		return err
 	}
-	likes, err := uc.likeRepo.GetLikesByPostID(ctx, post.ID)
+	likes, err := uc.likeRepo.CountByPostIDs(ctx, ids)
 	if err != nil {
 		return err
 	}
-	post.Comments = len(comments)
-	post.Likes = len(likes)
+	for _, p := range posts {
+		p.Comments, p.Likes = comments[p.ID], likes[p.ID]
+	}
 	return nil
 }
 
-// GetAllPosts retrieves only published posts (business rule: drafts are hidden).
-func (uc *PostUseCase) GetAllPosts(ctx context.Context) ([]*domain.Post, error) {
-	allPosts, err := uc.postRepo.GetAllPosts(ctx)
+const (
+	DefaultPageSize = 20
+	MaxPageSize     = 100
+)
+
+// ListPublished returns one page of published posts.
+func (uc *PostUseCase) ListPublished(ctx context.Context, after uuid.UUID, limit int) ([]*domain.Post, error) {
+	if limit <= 0 {
+		limit = DefaultPageSize
+	}
+	posts, err := uc.postRepo.ListPublished(ctx, after, min(limit, MaxPageSize))
 	if err != nil {
 		return nil, err
 	}
-
-	var published []*domain.Post
-	for _, p := range allPosts {
-		if p.Status == domain.PostStatusPublished {
-			if err := uc.fillCounts(ctx, p); err != nil {
-				return nil, err
-			}
-			published = append(published, p)
-		}
+	if err := uc.fillCounts(ctx, posts...); err != nil {
+		return nil, err
 	}
-	return published, nil
+	return posts, nil
 }
 
 // PublishPost transitions a draft post to published.
@@ -127,30 +141,35 @@ func (uc *PostUseCase) PublishPost(ctx context.Context, userID, id uuid.UUID) er
 	return uc.postRepo.UpdatePost(ctx, post)
 }
 
-// UpdatePost updates an existing post with validation.
-func (uc *PostUseCase) UpdatePost(ctx context.Context, userID uuid.UUID, post *domain.Post) error {
-	if strings.TrimSpace(post.Title) == "" {
-		return ErrTitleRequired
+// UpdatePost changes a post's title and content. A non-nil version is the one
+// the client last read; the update is refused if the post has moved on.
+func (uc *PostUseCase) UpdatePost(ctx context.Context, userID, id uuid.UUID, title, content string, version *int) (*domain.Post, error) {
+	if strings.TrimSpace(title) == "" {
+		return nil, ErrTitleRequired
 	}
-	if strings.TrimSpace(post.Content) == "" {
-		return ErrContentRequired
+	if strings.TrimSpace(content) == "" {
+		return nil, ErrContentRequired
 	}
 
-	existing, err := uc.postRepo.GetPostByID(ctx, post.ID)
+	post, err := uc.postRepo.GetPostByID(ctx, id)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if post.AuthorId != userID {
+		return nil, ErrNotPostOwner
+	}
+	if version != nil && *version != post.Version {
+		return nil, domain.ErrConflict
 	}
 
-	if existing.AuthorId != userID {
-		return ErrNotPostOwner
+	post.Title, post.Content, post.UpdatedAt = title, content, time.Now()
+	if err := uc.postRepo.UpdatePost(ctx, post); err != nil {
+		return nil, err
 	}
-
-	// Preserve original creation time and author
-	post.AuthorId = existing.AuthorId
-	post.CreatedAt = existing.CreatedAt
-	post.UpdatedAt = time.Now()
-
-	return uc.postRepo.UpdatePost(ctx, post)
+	if err := uc.fillCounts(ctx, post); err != nil {
+		return nil, err
+	}
+	return post, nil
 }
 
 // DeletePost deletes a post, but not if it's already published.
@@ -168,5 +187,5 @@ func (uc *PostUseCase) DeletePost(ctx context.Context, userID, id uuid.UUID) err
 		return ErrCannotDeletePublished
 	}
 
-	return uc.postRepo.DeletePost(ctx, id)
+	return uc.postRepo.DeletePost(ctx, id, post.Version)
 }

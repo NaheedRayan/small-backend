@@ -21,5 +21,6 @@ type LikeRepository interface {
 	GetLikeByID(ctx context.Context, id uuid.UUID) (*Like, error)
 	GetLikesByPostID(ctx context.Context, postID uuid.UUID) ([]*Like, error)
 	DeleteLike(ctx context.Context, id uuid.UUID) error
+	// CountByPostIDs returns totals for several posts in one query.
+	CountByPostIDs(ctx context.Context, postIDs []uuid.UUID) (map[uuid.UUID]int, error)
 }
-

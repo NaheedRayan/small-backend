@@ -62,3 +62,7 @@ func (r *MongoCommentRepository) GetCommentsByPostID(ctx context.Context, postID
 func (r *MongoCommentRepository) DeleteComment(ctx context.Context, id uuid.UUID) error {
 	return deleteByID(ctx, r.collection, id)
 }
+
+func (r *MongoCommentRepository) CountByPostIDs(ctx context.Context, postIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+	return countByPost(ctx, r.collection, postIDs)
+}

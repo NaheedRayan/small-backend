@@ -45,7 +45,7 @@ func writeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		status = http.StatusNotFound
-	case errors.Is(err, domain.ErrAlreadyExists), errors.Is(err, usecase.ErrPostNotPublished):
+	case errors.Is(err, domain.ErrAlreadyExists), errors.Is(err, domain.ErrConflict), errors.Is(err, usecase.ErrPostNotPublished):
 		status = http.StatusConflict
 	case errors.Is(err, domain.ErrInvalidToken), errors.Is(err, usecase.ErrInvalidCredentials):
 		status = http.StatusUnauthorized

@@ -39,3 +39,7 @@ func (r *LikeRepository) GetLikesByPostID(ctx context.Context, postID uuid.UUID)
 func (r *LikeRepository) DeleteLike(ctx context.Context, id uuid.UUID) error {
 	return execOne(ctx, r.pool, `DELETE FROM likes WHERE id = $1`, id)
 }
+
+func (r *LikeRepository) CountByPostIDs(ctx context.Context, postIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+	return countByPost(ctx, r.pool, `SELECT post_id, count(*) FROM likes WHERE post_id = ANY($1) GROUP BY post_id`, postIDs)
+}

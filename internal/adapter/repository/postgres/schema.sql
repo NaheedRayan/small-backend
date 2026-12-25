@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS posts (
     updated_at   timestamptz NOT NULL
 );
 
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS posts_published_idx ON posts (id) WHERE status = 'published';
+
 CREATE TABLE IF NOT EXISTS comments (
     id         uuid PRIMARY KEY,
     post_id    uuid        NOT NULL,

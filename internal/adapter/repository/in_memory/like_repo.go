@@ -2,6 +2,7 @@ package inmemory
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/NaheedRayan/small-backend/internal/domain"
@@ -60,4 +61,16 @@ func (r *InMemoryLikeRepository) DeleteLike(ctx context.Context, id uuid.UUID) e
 	}
 	delete(r.likes, id)
 	return nil
+}
+
+func (r *InMemoryLikeRepository) CountByPostIDs(ctx context.Context, postIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	counts := make(map[uuid.UUID]int, len(postIDs))
+	for _, item := range r.likes {
+		if slices.Contains(postIDs, item.PostID) {
+			counts[item.PostID]++
+		}
+	}
+	return counts, nil
 }

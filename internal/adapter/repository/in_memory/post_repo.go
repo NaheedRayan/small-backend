@@ -1,7 +1,9 @@
 package inmemory
 
 import (
+	"bytes"
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -32,9 +34,6 @@ func clonePost(p *domain.Post) *domain.Post {
 }
 
 func (r *InMemoryPostRepository) CreatePost(ctx context.Context, post *domain.Post) error {
-	now := time.Now()
-	post.CreatedAt = now
-	post.UpdatedAt = now
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.posts[post.ID] = clonePost(post)
@@ -51,50 +50,45 @@ func (r *InMemoryPostRepository) GetPostByID(ctx context.Context, id uuid.UUID) 
 	return clonePost(post), nil
 }
 
-func (r *InMemoryPostRepository) GetAllPosts(ctx context.Context) ([]*domain.Post, error) {
+func (r *InMemoryPostRepository) ListPublished(ctx context.Context, after uuid.UUID, limit int) ([]*domain.Post, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	var posts []*domain.Post
-	for _, post := range r.posts {
-		posts = append(posts, clonePost(post))
+	for id, post := range r.posts {
+		if post.Status == domain.PostStatusPublished && bytes.Compare(id[:], after[:]) > 0 {
+			posts = append(posts, clonePost(post))
+		}
 	}
-	return posts, nil
+	slices.SortFunc(posts, func(a, b *domain.Post) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+	return posts[:min(limit, len(posts))], nil
 }
 
 func (r *InMemoryPostRepository) UpdatePost(ctx context.Context, post *domain.Post) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	_, exists := r.posts[post.ID]
+	stored, exists := r.posts[post.ID]
 	if !exists {
 		return domain.ErrNotFound
 	}
+	if stored.Version != post.Version {
+		return domain.ErrConflict
+	}
+	post.Version++
 	post.UpdatedAt = time.Now()
 	r.posts[post.ID] = clonePost(post)
 	return nil
 }
 
-func (r *InMemoryPostRepository) DeletePost(ctx context.Context, id uuid.UUID) error {
+func (r *InMemoryPostRepository) DeletePost(ctx context.Context, id uuid.UUID, version int) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	_, exists := r.posts[id]
+	stored, exists := r.posts[id]
 	if !exists {
 		return domain.ErrNotFound
+	}
+	if stored.Version != version {
+		return domain.ErrConflict
 	}
 	delete(r.posts, id)
-	return nil
-}
-
-func (r *InMemoryPostRepository) PublishPost(ctx context.Context, id uuid.UUID) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	post, exists := r.posts[id]
-	if !exists {
-		return domain.ErrNotFound
-	}
-	post.Status = domain.PostStatusPublished
-	now := time.Now()
-	post.PublishedAt = &now
-	post.UpdatedAt = now
-	r.posts[id] = post
 	return nil
 }

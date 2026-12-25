@@ -51,27 +51,38 @@ func newID(t *testing.T) uuid.UUID {
 
 func TestPostRepository(t *testing.T) {
 	ctx, repo := context.Background(), NewMongoPostRepository(testDB(t))
-	now := time.Now()
-	post := &domain.Post{ID: newID(t), Title: "t", Content: "c", AuthorId: newID(t), Status: domain.PostStatusDraft, CreatedAt: now}
+	post := &domain.Post{ID: newID(t), Title: "t", Content: "c", AuthorId: newID(t), Status: domain.PostStatusDraft, Version: 1}
 
 	_, err := repo.GetPostByID(ctx, post.ID)
 	check(t, err, domain.ErrNotFound)
 	check(t, repo.UpdatePost(ctx, post), domain.ErrNotFound)
 	check(t, repo.CreatePost(ctx, post), nil)
-	check(t, repo.PublishPost(ctx, post.ID), nil)
+
+	stale := *post
+	now := time.Now()
+	post.Status, post.PublishedAt = domain.PostStatusPublished, &now
+	check(t, repo.UpdatePost(ctx, post), nil)
+	check(t, repo.UpdatePost(ctx, &stale), domain.ErrConflict)
+	check(t, repo.DeletePost(ctx, post.ID, stale.Version), domain.ErrConflict)
 
 	got, err := repo.GetPostByID(ctx, post.ID)
 	check(t, err, nil)
-	if got.ID != post.ID || got.AuthorId != post.AuthorId || got.Status != domain.PostStatusPublished || got.PublishedAt == nil {
+	if got.ID != post.ID || got.AuthorId != post.AuthorId || got.Status != domain.PostStatusPublished || got.PublishedAt == nil || got.Version != 2 {
 		t.Fatalf("got %+v", got)
 	}
-	all, err := repo.GetAllPosts(ctx)
-	check(t, err, nil)
-	if len(all) != 1 {
-		t.Fatalf("len = %d, want 1", len(all))
+
+	second := &domain.Post{ID: newID(t), Status: domain.PostStatusPublished}
+	check(t, repo.CreatePost(ctx, second), nil)
+	check(t, repo.CreatePost(ctx, &domain.Post{ID: newID(t), Status: domain.PostStatusDraft}), nil)
+	for after, want := range map[uuid.UUID]uuid.UUID{uuid.Nil: post.ID, post.ID: second.ID} {
+		page, err := repo.ListPublished(ctx, after, 1)
+		check(t, err, nil)
+		if len(page) != 1 || page[0].ID != want {
+			t.Fatalf("page after %v = %v", after, page)
+		}
 	}
-	check(t, repo.DeletePost(ctx, post.ID), nil)
-	check(t, repo.DeletePost(ctx, post.ID), domain.ErrNotFound)
+	check(t, repo.DeletePost(ctx, post.ID, post.Version), nil)
+	check(t, repo.DeletePost(ctx, post.ID, post.Version), domain.ErrNotFound)
 }
 
 func TestUniqueUsersAndLikes(t *testing.T) {
@@ -90,6 +101,12 @@ func TestUniqueUsersAndLikes(t *testing.T) {
 	postID := newID(t)
 	check(t, likes.CreateLike(ctx, &domain.Like{ID: newID(t), PostID: postID, UserID: amy.ID}), nil)
 	check(t, likes.CreateLike(ctx, &domain.Like{ID: newID(t), PostID: postID, UserID: amy.ID}), domain.ErrAlreadyExists)
+
+	counts, err := likes.CountByPostIDs(ctx, []uuid.UUID{postID, newID(t)})
+	check(t, err, nil)
+	if len(counts) != 1 || counts[postID] != 1 {
+		t.Fatalf("counts = %v", counts)
+	}
 }
 
 func TestSessions(t *testing.T) {

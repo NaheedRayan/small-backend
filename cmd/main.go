@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	httpadapter "github.com/NaheedRayan/small-backend/internal/adapter/http"
@@ -38,7 +41,9 @@ func main() {
 	})
 
 	log.Printf("listening on :%s", cfg.Port)
-	log.Fatal(http.ListenAndServe(":"+cfg.Port, r))
+	if err := serve(":"+cfg.Port, r); err != nil {
+		log.Fatal(err)
+	}
 }
 
 // storage is one set of repositories.
@@ -105,6 +110,33 @@ func newPostgresStorage(ctx context.Context, uri string) (storage, error) {
 	}, nil
 }
 
+// serve runs until interrupted, then lets in-flight requests finish.
+func serve(addr string, handler http.Handler) error {
+	server := &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	failed := make(chan error, 1)
+	go func() { failed <- server.ListenAndServe() }()
+
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return server.Shutdown(shutdown)
+	}
+}
+
 // deps are the use cases the routes need.
 type deps struct {
 	Posts    *usecase.PostUseCase
@@ -128,7 +160,7 @@ func routes(d deps) *chi.Mux {
 	optional := r.With(httpadapter.Authenticate(d.Auth, false)) // token optional
 
 	// Auth
-	r.Post("/auth/login", auth.Login)
+	r.With(httpadapter.RateLimit(10, time.Minute)).Post("/auth/login", auth.Login)
 	r.Post("/auth/refresh", auth.Refresh)
 	r.Post("/auth/logout", auth.Logout)
 

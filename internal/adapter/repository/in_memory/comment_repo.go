@@ -59,3 +59,15 @@ func (r *InMemoryCommentRepository) DeleteComment(ctx context.Context, id uuid.U
 	r.comments = slices.Delete(r.comments, i, i+1)
 	return nil
 }
+
+func (r *InMemoryCommentRepository) CountByPostIDs(ctx context.Context, postIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	counts := make(map[uuid.UUID]int, len(postIDs))
+	for _, item := range r.comments {
+		if slices.Contains(postIDs, item.PostID) {
+			counts[item.PostID]++
+		}
+	}
+	return counts, nil
+}
