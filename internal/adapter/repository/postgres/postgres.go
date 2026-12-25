@@ -3,18 +3,22 @@ package postgres
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 	"errors"
+	"io/fs"
 
 	"github.com/NaheedRayan/small-backend/internal/domain"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/lock"
 )
 
-//go:embed schema.sql
-var schema string
+//go:embed migrations/*.sql
+var migrations embed.FS
 
 // Connect opens a pool and checks that the server answers.
 func Connect(ctx context.Context, uri string) (*pgxpool.Pool, error) {
@@ -29,9 +33,25 @@ func Connect(ctx context.Context, uri string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// Migrate creates missing tables. It does not alter existing ones.
+// Migrate applies pending migrations. A database lock stops two servers that
+// start together from running them at the same time.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
-	_, err := pool.Exec(ctx, schema)
+	files, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		return err
+	}
+	locker, err := lock.NewPostgresSessionLocker()
+	if err != nil {
+		return err
+	}
+	db := stdlib.OpenDBFromPool(pool)
+	defer db.Close()
+
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, files, goose.WithSessionLocker(locker))
+	if err != nil {
+		return err
+	}
+	_, err = provider.Up(ctx)
 	return err
 }
 

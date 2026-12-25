@@ -1,3 +1,5 @@
+-- +goose Up
+-- IF NOT EXISTS adopts tables created before migrations were introduced.
 CREATE TABLE IF NOT EXISTS users (
     id            uuid PRIMARY KEY,
     username      text        NOT NULL,
@@ -19,9 +21,6 @@ CREATE TABLE IF NOT EXISTS posts (
     created_at   timestamptz NOT NULL,
     updated_at   timestamptz NOT NULL
 );
-
-ALTER TABLE posts ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 0;
-CREATE INDEX IF NOT EXISTS posts_published_idx ON posts (id) WHERE status = 'published';
 
 CREATE TABLE IF NOT EXISTS comments (
     id         uuid PRIMARY KEY,
@@ -51,3 +50,6 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions (user_id);
+
+-- +goose Down
+DROP TABLE IF EXISTS sessions, likes, comments, posts, users;

@@ -99,7 +99,7 @@ func newPostgresStorage(ctx context.Context, uri string) (storage, error) {
 		return storage{}, fmt.Errorf("connect to PostgreSQL: %w", err)
 	}
 	if err := postgres.Migrate(ctx, pool); err != nil {
-		return storage{}, fmt.Errorf("create tables: %w", err)
+		return storage{}, fmt.Errorf("migrate database: %w", err)
 	}
 	return storage{
 		posts:    postgres.NewPostRepository(pool),
