@@ -11,6 +11,7 @@ Layered architecture, JWT login, PostgreSQL or MongoDB, and rules your AI agent 
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](#contributing)
 
 [Quick start](#quick-start) ·
+[Structure](#project-structure) ·
 [Architecture](#architecture) ·
 [API](#api) ·
 [Use as a template](#use-it-as-a-template) ·
@@ -81,6 +82,44 @@ go run cmd/main.go
 
 Run commands from the project root so that `.env` is found.
 
+## Project structure
+
+```
+small-backend/
+├── cmd/
+│   ├── main.go               # starts here: picks storage, sets up routes, runs the server
+│   └── main_test.go          # tests the API through the real router
+│
+├── internal/
+│   ├── domain/               # what the app is about: User, Post, Comment, Like
+│   ├── usecase/              # what the app does: the business rules
+│   ├── adapter/
+│   │   ├── http/             # talks to clients: handlers, middleware, errors
+│   │   └── repository/       # talks to storage, one folder each
+│   │       ├── in_memory/    #   no setup, used by the quick start and tests
+│   │       ├── mongo/        #   MongoDB
+│   │       └── postgres/     #   PostgreSQL, with SQL files in migrations/
+│   └── config/               # reads settings from .env and the environment
+│
+├── api.http                  # ready-made requests to click through
+├── docker-compose.yml        # local MongoDB and PostgreSQL
+├── .env.example              # settings to copy into .env
+├── AGENTS.md                 # rules for AI agents and contributors
+└── CLAUDE.md                 # points Claude Code to AGENTS.md
+```
+
+**Where does my code go?**
+
+| I want to... | Look in |
+|---|---|
+| Add a new kind of data | `internal/domain` |
+| Add or change a rule, such as "only the author can edit" | `internal/usecase` |
+| Change what a request or response looks like | `internal/adapter/http` |
+| Change a query | `internal/adapter/repository` |
+| Change a PostgreSQL table | `internal/adapter/repository/postgres/migrations` |
+| Add a URL | `cmd/main.go` |
+| Add a setting | `internal/config` |
+
 ## Architecture
 
 The code is layered so that business rules don't depend on HTTP or a database.
@@ -138,54 +177,6 @@ sequenceDiagram
     R-->>U: ok
     U-->>H: ok
     H-->>C: 204 No Content
-```
-
-</details>
-
-<details>
-<summary><b>Project layout</b></summary>
-
-```
-.
-├── cmd/
-│   ├── main.go                  # entry point: storage setup and routes
-│   └── main_test.go             # API tests through the router
-├── internal/
-│   ├── config/
-│   │   └── config.go            # settings from .env and the environment
-│   ├── domain/                  # entities and repository interfaces
-│   │   ├── user.go
-│   │   ├── post.go
-│   │   ├── comment.go
-│   │   ├── like.go
-│   │   └── refresh_token.go
-│   ├── usecase/                 # business rules
-│   │   ├── auth_usecase.go
-│   │   ├── user_usecase.go
-│   │   ├── post_usecase.go
-│   │   ├── comment_usecase.go
-│   │   ├── like_usecase.go
-│   │   └── usecase_test.go
-│   └── adapter/
-│       ├── http/                # requests and responses
-│       │   ├── auth.go
-│       │   ├── user_handler.go
-│       │   ├── post_handler.go
-│       │   ├── comment_handler.go
-│       │   ├── like_handler.go
-│       │   ├── middleware.go    # login check
-│       │   └── common.go        # JSON and error helpers
-│       └── repository/          # one folder per storage
-│           ├── in_memory/
-│           ├── mongo/
-│           └── postgres/        # includes migrations/
-├── api.http                     # end-to-end requests
-├── docker-compose.yml           # local MongoDB and PostgreSQL
-├── AGENTS.md                    # rules for AI agents and contributors
-├── CLAUDE.md                    # points Claude Code to AGENTS.md
-├── LICENSE
-├── .env.example
-└── go.mod
 ```
 
 </details>
