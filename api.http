@@ -1,0 +1,224 @@
+# End-to-end walkthrough for the VS Code "REST Client" extension.
+# 1. Start the server from the project root:  go run ./cmd
+# 2. Click "Send Request" on each block, from top to bottom.
+# The users it registers must not exist yet. Before a rerun, restart the server
+# (in-memory) or drop the database (MongoDB).
+# Each block says which status to expect.
+
+@host = http://localhost:3000
+
+### Register Amy (expect 201)
+# @name amy
+POST {{host}}/users
+Content-Type: application/json
+
+{
+  "username": "amy",
+  "email": "amy@example.com",
+  "password": "password123"
+}
+
+### Register Bob (expect 201)
+POST {{host}}/users
+Content-Type: application/json
+
+{
+  "username": "bob",
+  "email": "bob@example.com",
+  "password": "password123"
+}
+
+### Duplicate username (expect 409)
+POST {{host}}/users
+Content-Type: application/json
+
+{
+  "username": "amy",
+  "email": "amy@example.com",
+  "password": "password123"
+}
+
+### Wrong password (expect 401)
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "amy",
+  "password": "wrong-password"
+}
+
+### Log in as Amy (expect 200)
+# @name amyLogin
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "amy",
+  "password": "password123"
+}
+
+### Log in as Bob (expect 200)
+# @name bobLogin
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "bob",
+  "password": "password123"
+}
+
+### Create a post without a token (expect 401)
+POST {{host}}/posts
+Content-Type: application/json
+
+{
+  "title": "Hello",
+  "content": "World"
+}
+
+### Create a draft (expect 201)
+# @name post
+POST {{host}}/posts
+Authorization: Bearer {{amyLogin.response.body.$.access_token}}
+Content-Type: application/json
+
+{
+  "title": "Hello",
+  "content": "World"
+}
+
+### Draft is hidden from the public (expect 404)
+GET {{host}}/posts/{{post.response.body.$.id}}
+
+### Author sees the draft (expect 200)
+GET {{host}}/posts/{{post.response.body.$.id}}
+Authorization: Bearer {{amyLogin.response.body.$.access_token}}
+
+### Bob cannot edit Amy's post (expect 403)
+PUT {{host}}/posts/{{post.response.body.$.id}}
+Authorization: Bearer {{bobLogin.response.body.$.access_token}}
+Content-Type: application/json
+
+{
+  "title": "Hacked",
+  "content": "Hacked"
+}
+
+### Empty title is rejected (expect 400)
+PUT {{host}}/posts/{{post.response.body.$.id}}
+Authorization: Bearer {{amyLogin.response.body.$.access_token}}
+Content-Type: application/json
+
+{
+  "title": "",
+  "content": "World"
+}
+
+### Update the draft (expect 200)
+PUT {{host}}/posts/{{post.response.body.$.id}}
+Authorization: Bearer {{amyLogin.response.body.$.access_token}}
+Content-Type: application/json
+
+{
+  "title": "Hello again",
+  "content": "World"
+}
+
+### Publish (expect 204)
+POST {{host}}/posts/{{post.response.body.$.id}}/publish
+Authorization: Bearer {{amyLogin.response.body.$.access_token}}
+
+### List published posts (expect 200)
+GET {{host}}/posts
+
+### Bob comments (expect 201)
+# @name comment
+POST {{host}}/posts/{{post.response.body.$.id}}/comments
+Authorization: Bearer {{bobLogin.response.body.$.access_token}}
+Content-Type: application/json
+
+{
+  "content": "Nice post"
+}
+
+### List comments (expect 200)
+GET {{host}}/posts/{{post.response.body.$.id}}/comments
+
+### Bob likes the post (expect 204)
+POST {{host}}/posts/{{post.response.body.$.id}}/likes
+Authorization: Bearer {{bobLogin.response.body.$.access_token}}
+
+### Second like is rejected (expect 409)
+POST {{host}}/posts/{{post.response.body.$.id}}/likes
+Authorization: Bearer {{bobLogin.response.body.$.access_token}}
+
+### Post shows 1 like and 1 comment (expect 200)
+GET {{host}}/posts/{{post.response.body.$.id}}
+
+### Amy cannot delete Bob's comment (expect 403)
+DELETE {{host}}/comments/{{comment.response.body.$.id}}
+Authorization: Bearer {{amyLogin.response.body.$.access_token}}
+
+### Bob deletes the comment (expect 204)
+DELETE {{host}}/comments/{{comment.response.body.$.id}}
+Authorization: Bearer {{bobLogin.response.body.$.access_token}}
+
+### Bob unlikes (expect 204)
+DELETE {{host}}/posts/{{post.response.body.$.id}}/likes
+Authorization: Bearer {{bobLogin.response.body.$.access_token}}
+
+### Published posts cannot be deleted (expect 400)
+DELETE {{host}}/posts/{{post.response.body.$.id}}
+Authorization: Bearer {{amyLogin.response.body.$.access_token}}
+
+### Refresh tokens (expect 200)
+# @name refreshed
+POST {{host}}/auth/refresh
+Content-Type: application/json
+
+{
+  "refresh_token": "{{amyLogin.response.body.$.refresh_token}}"
+}
+
+### Reusing the old refresh token (expect 401)
+POST {{host}}/auth/refresh
+Content-Type: application/json
+
+{
+  "refresh_token": "{{amyLogin.response.body.$.refresh_token}}"
+}
+
+### The reuse revoked the new one too (expect 401)
+POST {{host}}/auth/refresh
+Content-Type: application/json
+
+{
+  "refresh_token": "{{refreshed.response.body.$.refresh_token}}"
+}
+
+### Log out Bob (expect 204)
+POST {{host}}/auth/logout
+Content-Type: application/json
+
+{
+  "refresh_token": "{{bobLogin.response.body.$.refresh_token}}"
+}
+
+### Refresh after logout (expect 401)
+POST {{host}}/auth/refresh
+Content-Type: application/json
+
+{
+  "refresh_token": "{{bobLogin.response.body.$.refresh_token}}"
+}
+
+### Get Amy (expect 200)
+GET {{host}}/users/{{amy.response.body.$.id}}
+
+### Bob cannot delete Amy's account (expect 403)
+DELETE {{host}}/users/{{amy.response.body.$.id}}
+Authorization: Bearer {{bobLogin.response.body.$.access_token}}
+
+### Amy deletes their account (expect 204)
+DELETE {{host}}/users/{{amy.response.body.$.id}}
+Authorization: Bearer {{amyLogin.response.body.$.access_token}}
