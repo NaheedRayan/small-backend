@@ -10,6 +10,7 @@ Layered architecture, JWT login, PostgreSQL or MongoDB, and rules your AI agent 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](#contributing)
 
+[Why this template](#why-this-template) ·
 [Quick start](#quick-start) ·
 [Structure](#project-structure) ·
 [Architecture](#architecture) ·
@@ -39,6 +40,24 @@ foundation and replace the blog with your own idea.
   login rate limit.
 - **Tested.** Unit, API and real-database tests, plus requests you can click through.
 - **Ready for AI agents.** [`AGENTS.md`](AGENTS.md) spells out the conventions.
+
+## Why this template?
+
+What you get on day one, compared with starting from an empty Go project:
+
+| | Empty project | small-backend |
+|---|:---:|:---:|
+| Runs with no setup | ✅ | ✅ |
+| Layered structure with clear rules | ❌ | ✅ |
+| Register, login and refresh tokens | ❌ | ✅ |
+| PostgreSQL, MongoDB and in-memory storage | ❌ | ✅ |
+| PostgreSQL migrations | ❌ | ✅ |
+| Time-ordered IDs (UUIDv7) and pagination | ❌ | ✅ |
+| Protection against stale writes | ❌ | ✅ |
+| Timeouts, graceful shutdown, login rate limit | ❌ | ✅ |
+| Unit, API and database tests | ❌ | ✅ |
+| Rules for AI agents | ❌ | ✅ |
+| Roles, metrics, CI, app Dockerfile | ❌ | ❌ add what you need |
 
 ## Quick start
 
@@ -260,6 +279,22 @@ POSTGRES_URI=postgres://app:app@localhost:5432/small_backend?sslmode=disable
 docker compose up -d postgres
 go run cmd/main.go
 ```
+
+## IDs and ordering
+
+Every ID is a UUIDv7 created in the use case, so IDs work the same in every
+storage. MongoDB stores it in `_id` as a native UUID (BSON Binary, subtype 4)
+instead of the default `ObjectId`; PostgreSQL uses its `uuid` type.
+
+A UUIDv7 starts with a timestamp, so sorting by ID sorts by creation time:
+
+| Order | MongoDB sort | PostgreSQL | Next page |
+|---|---|---|---|
+| Oldest first (used here) | `{_id: 1}` | `ORDER BY id` | IDs greater than `after` |
+| Newest first | `{_id: -1}` | `ORDER BY id DESC` | IDs less than `after` |
+
+To switch, change the sort and the page filter together, in every storage package.
+In `mongosh`, look up a document with `UUID("...")`; a plain string won't match.
 
 ## Database migrations
 
