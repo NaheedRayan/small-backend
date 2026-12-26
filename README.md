@@ -43,21 +43,39 @@ foundation and replace the blog with your own idea.
 
 ## Why this template?
 
-What you get on day one, compared with starting from an empty Go project:
+Getting CRUD to work is the easy part. The hard part is what shows up later: rules
+tangled into handlers, stolen tokens, lost updates, lists that slow down. Those
+are solved here, in code small enough to read in one sitting.
 
-| | Empty project | small-backend |
+Here, a "quick CRUD app" means handlers that query the database directly, with a
+basic JWT login.
+
+| | Quick CRUD app | small-backend |
 |---|:---:|:---:|
-| Runs with no setup | ✅ | ✅ |
-| Layered structure with clear rules | ❌ | ✅ |
-| Register, login and refresh tokens | ❌ | ✅ |
-| PostgreSQL, MongoDB and in-memory storage | ❌ | ✅ |
-| PostgreSQL migrations | ❌ | ✅ |
-| Time-ordered IDs (UUIDv7) and pagination | ❌ | ✅ |
-| Protection against stale writes | ❌ | ✅ |
-| Timeouts, graceful shutdown, login rate limit | ❌ | ✅ |
-| Unit, API and database tests | ❌ | ✅ |
-| Rules for AI agents | ❌ | ✅ |
-| Roles, metrics, CI, app Dockerfile | ❌ | ❌ add what you need |
+| **Clean architecture** | | |
+| Dependencies point inward: `domain` knows nothing about HTTP, SQL or JSON | ❌ | ✅ |
+| Change the database without touching a business rule | ❌ | ✅ |
+| Test business rules in memory, with no server, Docker or mocking library | ❌ | ✅ |
+| Plain constructors in one `main.go`; no DI framework, no ORM | ✅ | ✅ |
+| **Security** | | |
+| Refresh tokens work once; replaying a used one ends that login | ❌ | ✅ |
+| Refresh tokens are stored only as hashes, so a leaked database exposes no usable ones | ❌ | ✅ |
+| Login gives the same error, in similar time, for an unknown user or wrong password | ❌ | ✅ |
+| Access tokens stop working as soon as the account is deleted | ❌ | ✅ |
+| Unknown errors are logged, never shown to the client | ❌ | ✅ |
+| **Correct under load** | | |
+| Two people edit the same post: the stale write gets a 409, not a silent overwrite | ❌ | ✅ |
+| Double-clicking "like" can't count twice: the database enforces it | ❌ | ✅ |
+| Page 1,000 costs about the same as page 1: cursors, not `OFFSET` | ❌ | ✅ |
+| Like and comment counts take one query each per page, not one per post | ❌ | ✅ |
+| Timeouts, body size limits and graceful shutdown | ❌ | ✅ |
+| **Working on it** | | |
+| `git clone`, `go run`, done: no database needed to try it | ❌ | ✅ |
+| The same rules guide people and AI agents ([`AGENTS.md`](AGENTS.md)) | ❌ | ✅ |
+
+**Not included:** roles, metrics, CI and an app Dockerfile. Add what your project
+needs. For a throwaway script or a single endpoint, this is more structure than
+you need.
 
 ## Quick start
 
